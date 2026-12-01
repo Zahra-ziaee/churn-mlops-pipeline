@@ -2,9 +2,44 @@
 
 An end-to-end **machine learning portfolio project** for estimating telecom customer churn risk: data preparation, leakage-aware feature selection, stratified cross-validation, a saved model, a validated prediction API, and an interactive user interface.
 
-**Tech stack:** Python · pandas · scikit-learn · FastAPI · Pydantic · Streamlit · pytest · Joblib · Docker (configuration included)
 
-> **Scope:** This is an MLOps-style prototype, **not a validated production deployment**. FastAPI, Streamlit, model artifacts and local tests are implemented. Automated CI/CD, monitoring, prospective validation, and verified container deployment are not yet established.
+**Tech stack:** Python · pandas · scikit-learn · FastAPI · Pydantic · Streamlit · pytest · Joblib · Docker · GitHub Actions · Render
+
+
+> **Scope:** This is a deployed MLOps-style portfolio prototype,
+> not a fully validated production system. Automated tests run
+> through GitHub Actions CI, and the containerized FastAPI service
+> is deployed on Render. Prospective validation, production
+> monitoring, and model drift detection remain future work.
+
+
+## Live API Demo
+
+The Customer Churn Prediction API is deployed on
+Render using Docker and FastAPI.
+
+- **Live API:** https://zahra-churn-api.onrender.com
+- **Swagger UI:** https://zahra-churn-api.onrender.com/docs
+- **Health Check:** https://zahra-churn-api.onrender.com/health
+
+### Deployment Validation
+
+The deployed API was successfully tested with a
+sample customer through the POST /predict endpoint.
+
+- HTTP Status: 200 OK
+- Churn Probability: 14.70%
+- Decision Threshold: 0.30
+- Prediction: 0
+- Risk Label: Low Risk
+
+The online prediction matched the local Docker
+prediction exactly for the tested input.
+
+**Note:** The API runs on Render's free tier.
+The first request after inactivity may take longer
+because the service can spin down.
+
 
 ## Highlights
 

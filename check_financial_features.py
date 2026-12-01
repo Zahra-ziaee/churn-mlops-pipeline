@@ -1,18 +1,30 @@
 
+"""Financial feature ablation using training-only cross-validation."""
+
 import pandas as pd
 
-from sklearn.metrics import roc_auc_score, recall_score, f1_score
+from sklearn.model_selection import (
+    StratifiedKFold,
+    cross_validate,
+)
 
+from src.config import (
+    ID_COLUMNS,
+    LEAKAGE_COLUMNS,
+    LOCATION_COLUMNS_TO_DROP,
+    RANDOM_STATE,
+    TARGET_COLUMN,
+)
 from src.data_loader import load_raw_data
 from src.preprocessing import (
-    prepare_churn_dataset,
+    create_binary_target,
+    clean_missing_values,
     split_features_target,
     train_test_split_data,
 )
 from src.train import build_model_pipeline
 
 
-# Financial features to investigate
 FINANCIAL_FEATURES = [
     "Total Revenue",
     "Total Charges",
@@ -22,100 +34,144 @@ FINANCIAL_FEATURES = [
 ]
 
 
-def evaluate_variant(name, X_train, X_test, y_train, y_test):
-    print(f"\nTraining: {name}")
+def prepare_ablation_data():
+    """Preserve candidate features while removing leakage columns."""
 
-    # Build a fresh model and preprocessing pipeline
-    pipeline = build_model_pipeline(X_train)
-
-    # Fit only on training data
-    pipeline.fit(X_train, y_train)
-
-    # Predict on the same test set
-    y_pred = pipeline.predict(X_test)
-    y_proba = pipeline.predict_proba(X_test)[:, 1]
-
-    return {
-        "Model": name,
-        "Features": X_train.shape[1],
-        "ROC-AUC": roc_auc_score(y_test, y_proba),
-        "Recall": recall_score(y_test, y_pred),
-        "F1": f1_score(y_test, y_pred),
-    }
-
-
-def main():
-    print("=" * 60)
-    print("Financial Features Ablation Study")
-    print("=" * 60)
-
-    # 1. Load and prepare data
     raw_df = load_raw_data()
-    processed_df = prepare_churn_dataset(raw_df)
 
-    X, y = split_features_target(processed_df)
+    df = create_binary_target(raw_df)
+    df = clean_missing_values(df)
 
-    # 2. Use exactly the same train/test split
-    X_train, X_test, y_train, y_test = train_test_split_data(
-        X, y
+    excluded_columns = (
+        ID_COLUMNS
+        + LEAKAGE_COLUMNS
+        + LOCATION_COLUMNS_TO_DROP
+        + [TARGET_COLUMN]
     )
 
-    # 3. Check that all financial columns exist
-    missing = [
+    df = df.drop(
+        columns=excluded_columns,
+        errors="ignore",
+    )
+
+    X, y = split_features_target(df)
+
+    missing_features = [
         col for col in FINANCIAL_FEATURES
         if col not in X.columns
     ]
 
-    if missing:
+    if missing_features:
         raise ValueError(
-            f"Missing financial columns: {missing}"
+            f"Missing financial features: {missing_features}"
         )
 
-    # 4. Model with all features
-    result_full = evaluate_variant(
-        "All Features",
-        X_train,
-        X_test,
-        y_train,
-        y_test,
+    # ZIP codes are categories, not continuous numbers.
+    if "Zip Code" in X.columns:
+        X = X.copy()
+        X["Zip Code"] = (
+            X["Zip Code"]
+            .astype("string")
+            .fillna("Unknown")
+            .astype(object)
+        )
+
+    return X, y
+
+
+def evaluate_variant(name, X_train, y_train, cv):
+    """Evaluate one feature configuration using training CV."""
+
+    print(f"\nEvaluating: {name}")
+    print(f"Number of features: {X_train.shape[1]}")
+
+    pipeline = build_model_pipeline(X_train)
+
+    scores = cross_validate(
+        estimator=pipeline,
+        X=X_train,
+        y=y_train,
+        cv=cv,
+        scoring={
+            "roc_auc": "roc_auc",
+            "recall": "recall",
+            "f1": "f1",
+        },
+        n_jobs=1,
+        error_score="raise",
     )
 
-    # 5. Remove cumulative financial features
-    X_train_reduced = X_train.drop(
-        columns=FINANCIAL_FEATURES
-    )
-    X_test_reduced = X_test.drop(
-        columns=FINANCIAL_FEATURES
+    return {
+        "Model": name,
+        "Features": X_train.shape[1],
+        "ROC-AUC Mean": scores["test_roc_auc"].mean(),
+        "ROC-AUC Std": scores["test_roc_auc"].std(),
+        "Recall Mean": scores["test_recall"].mean(),
+        "F1 Mean": scores["test_f1"].mean(),
+    }
+
+
+def main():
+    print("=" * 65)
+    print("Financial Feature Ablation - Training CV")
+    print("=" * 65)
+
+    X, y = prepare_ablation_data()
+
+    # Keep the held-out test set untouched.
+    X_train, _, y_train, _ = train_test_split_data(X, y)
+
+    print("\nTraining samples:", len(X_train))
+    print("Candidate features:", X_train.shape[1])
+
+    cv = StratifiedKFold(
+        n_splits=3,
+        shuffle=True,
+        random_state=RANDOM_STATE,
     )
 
-    result_reduced = evaluate_variant(
-        "Without Financial Features",
-        X_train_reduced,
-        X_test_reduced,
-        y_train,
-        y_test,
-    )
+    variants = {
+        "All Features": X_train,
+        "Without Financial": X_train.drop(
+            columns=FINANCIAL_FEATURES
+        ),
+    }
 
-    # 6. Compare results
-    results = pd.DataFrame([
-        result_full,
-        result_reduced,
-    ])
+    results = []
 
-    print("\n" + "=" * 60)
-    print("MODEL COMPARISON")
-    print("=" * 60)
-    print(results.round(4).to_string(index=False))
+    for name, features in variants.items():
+        result = evaluate_variant(
+            name,
+            features,
+            y_train,
+            cv,
+        )
+        results.append(result)
+
+    results_df = pd.DataFrame(results)
+
+    print("\n" + "=" * 65)
+    print("CROSS-VALIDATION RESULTS")
+    print("=" * 65)
+
+    print(results_df.round(4).to_string(index=False))
+
+    baseline = results_df.iloc[0]
+    reduced = results_df.iloc[1]
 
     print("\nChanges after removing financial features:")
 
-    for metric in ["ROC-AUC", "Recall", "F1"]:
-        difference = (
-            result_reduced[metric] - result_full[metric]
-        )
+    for metric in [
+        "ROC-AUC Mean",
+        "Recall Mean",
+        "F1 Mean",
+    ]:
+        difference = reduced[metric] - baseline[metric]
         print(f"{metric}: {difference:+.4f}")
 
-    print("\nExperiment finished. No model files were overwritten.")
+    print("\nExperiment completed.")
+    print("Only training data was used for cross-validation.")
+    print("No model artifacts or metrics files were modified.")
 
 
 if __name__ == "__main__":

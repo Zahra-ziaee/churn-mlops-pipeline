@@ -42,6 +42,7 @@ def build_customer_input():
     """Collect the 25 required model inputs."""
 
     st.subheader("Customer Information")
+    st.caption("If a service is unavailable, select the matching No Service options and enter zero usage or related charges.")
 
     st.info(
         "The form contains example values. "
@@ -128,7 +129,7 @@ def build_customer_input():
                 [
                     "No",
                     "Yes",
-                    "No phone service",
+                    "No Phone Service",
                 ],
             )
 
@@ -173,7 +174,7 @@ def build_customer_input():
                     "Fiber Optic",
                     "DSL",
                     "Cable",
-                    "None",
+                    "No Internet Service",
                 ],
             )
 
@@ -188,7 +189,7 @@ def build_customer_input():
             service_options = [
                 "No",
                 "Yes",
-                "No internet service",
+                "No Internet Service",
             ]
 
             online_security = st.selectbox(
@@ -370,10 +371,8 @@ def main() -> None:
     )
 
     st.caption(
-        "Performance metrics for the reduced 25-feature "
-        "model are pending final evaluation. "
-        "Metrics from the earlier 32-feature model "
-        "are not displayed here."
+        "Historical 25-feature evaluation: ROC-AUC 0.9058; recall 0.8128 at threshold 0.30. "
+        "These are descriptive results on a previously consulted test split."
     )
 
     st.divider()

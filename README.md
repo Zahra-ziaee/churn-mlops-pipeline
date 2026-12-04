@@ -195,7 +195,7 @@ The API uses the following snake_case field names; Streamlit exposes correspondi
 | | `streaming_music` | |
 | | `unlimited_data` | |
 
-All 25 fields are required for `POST /predict`. Unexpected extra fields are rejected by the Pydantic schema.
+All 25 fields are required for `POST /predict`. Unexpected extra fields, unknown categorical values, non-finite numbers, and inconsistent phone/internet service inputs are rejected by the Pydantic schema. Use the exact category labels from Swagger, including `No Phone Service` and `No Internet Service`, and enter zero usage or related charges when the service is absent.
 
 ## Model and Evaluation
 
@@ -329,7 +329,7 @@ py -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-Use a compatible Python 3.12 environment. The repository records `scikit-learn==1.8.0`, which matters for loading the saved Joblib artifact. Only load model files from trusted sources. A clean-environment installation and deployment build have **not** yet been confirmed.
+Use a compatible Python 3.12 environment. The repository records `scikit-learn==1.8.0`, which matters for loading the saved Joblib artifact. Only load model files from trusted sources. GitHub Actions performs a clean-environment dependency check and test run. The Docker API deployment was exercised on Render.
 
 ### 2. Reproduce the reduced model (dataset required)
 
@@ -339,7 +339,7 @@ Place `telecom_customer_churn.csv` under `data/raw/` and run:
 .venv\Scripts\python.exe train_reduced_model.py
 ```
 
-This trains using the training portion and writes `models/churn_model_25features.joblib`. **Caution:** Re-training replaces that model artifact. The general `main.py` entry point currently uses `METRICS_FILE = results/metrics.csv`, so running `main.py` can overwrite historical metrics; avoid that entry point when preserving past comparisons.
+This trains using the training portion and writes `models/churn_model_25features.joblib`. **Caution:** Re-training replaces that model artifact. The general `main.py` entry point writes current model metrics to `results/metrics_25features.csv`, preserving historical 32-feature metrics in `results/metrics.csv`. Review changes before committing a retrained artifact or report.
 
 If the committed model artifact is already available, the API and Streamlit app can perform inference without the raw dataset.
 
@@ -369,7 +369,7 @@ The app normally runs at `http://localhost:8501`. It calls `src.predict.predict_
 .venv\Scripts\python.exe -m pytest -q
 ```
 
-**Latest reported local run: 12 passed.** The suite covers prediction behavior, API validation and threshold boundary cases, as well as report correctness and preservation of historical metrics. This does not substitute for clean-environment, Docker, or deployed integration tests.
+**Latest reported local run: 12 passed.** The existing suite covers prediction behavior, API validation and threshold boundary cases, as well as report correctness and preservation of historical metrics. This does not substitute for clean-environment, Docker, or deployed integration tests.
 
 ## API Usage
 
@@ -421,7 +421,7 @@ Example **response shape** (numbers are illustrative, not computed for the reque
 - `prediction = 1` for `churn_probability >= 0.30`.
 - `churn_probability_percent` is a numeric value, not a percent-formatted string.
 - Missing or extra request fields, and invalid field values, are rejected with HTTP `422`.
-- `GET /health` returns a basic service status; it is **not** a comprehensive model-readiness check.
+- `GET /health` checks that the model can be loaded with the expected feature count and class labels; it returns HTTP 503 when unavailable. This is not comprehensive production monitoring.
 
 ## Docker
 
@@ -432,7 +432,7 @@ docker build -t churn-mlops-pipeline .
 docker run -p 8000:8000 churn-mlops-pipeline
 ```
 
-**Verification status:** Docker has **not yet been revalidated after the 25-feature model-path changes**. Verify the dependency installation, included model artifact, container startup, and `/predict` endpoint before calling the image deployment-ready.
+**Verification status:** Docker and the 25-feature API were exercised locally and on Render as recorded above. This is a portfolio deployment, not a production-readiness guarantee.
 
 ## Screenshots
 
@@ -458,14 +458,14 @@ docker run -p 8000:8000 churn-mlops-pipeline
 - **Independent evaluation:** Obtain a fresh time-separated or external test set; consider nested evaluation when comparing models and thresholds.
 - **Probability calibration:** Evaluate calibration curves and Brier score before treating outputs as reliable individual probabilities.
 - **Business decisioning:** Replace illustrative threshold costs with observed intervention outcomes, retention costs, customer value, and capacity limits.
-- **Engineering:** Add GitHub Actions CI, clean-environment checks, model/data versioning, readiness validation, prediction logging, and drift monitoring.
-- **Deployment:** Verify the Docker image and perform end-to-end deployment tests; refresh any screenshots that no longer match the current app.
+- **Engineering:** Extend existing CI and basic readiness checks with model/data versioning, privacy-aware prediction logging, and drift monitoring.
+- **Deployment:** Extend deployed integration tests and refresh screenshots that no longer match the current app.
 
 ## Project Status
 
 **Implemented and locally exercised:** 25-feature model, FastAPI inference, Streamlit prediction interface, training-only feature ablation, threshold comparison, preserved report output, and a 12-test local pytest suite.
 
-**Not established:** An untouched final test for the full selection workflow, prospectively validated churn prediction, calibrated probabilities, verified Docker deployment, or production-grade MLOps monitoring and CI/CD.
+**Not established:** An untouched final test for the full selection workflow, prospectively validated churn prediction, calibrated probabilities, or production-grade MLOps monitoring. Docker deployment and GitHub Actions CI are implemented, as described above.
 
 ## Author
 **Zahra Ziaee**

@@ -30,9 +30,11 @@ def create_binary_target(df: pd.DataFrame) -> pd.DataFrame:
     """
     df = df.copy()
 
-    df[TARGET_BINARY_COLUMN] = df[TARGET_COLUMN].apply(
-        lambda value: 1 if value == "Churned" else 0
-    )
+    mapping = {"Churned": 1, "Stayed": 0, "Joined": 0}
+    target = df[TARGET_COLUMN].map(mapping)
+    if target.isna().any():
+        raise ValueError("Customer Status contains missing or unsupported labels.")
+    df[TARGET_BINARY_COLUMN] = target.astype(int)
 
     return df
 

@@ -11,7 +11,7 @@ RAW_DATA_FILE = RAW_DATA_DIR / "telecom_customer_churn.csv"
 PROCESSED_DATA_FILE = PROCESSED_DATA_DIR / "processed_churn_data.csv"
 
 MODEL_FILE = MODELS_DIR / "churn_model_25features.joblib"
-METRICS_FILE = RESULTS_DIR / "metrics.csv"
+METRICS_FILE = RESULTS_DIR / "metrics_25features.csv"
 
 TARGET_COLUMN = "Customer Status"
 TARGET_BINARY_COLUMN = "Churn"

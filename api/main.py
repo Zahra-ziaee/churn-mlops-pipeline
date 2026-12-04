@@ -3,8 +3,8 @@ import sys
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI
-from pydantic import BaseModel, Field, ConfigDict
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field, ConfigDict, model_validator
 
 
 # --------------------------------------------------
@@ -15,6 +15,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.predict import predict_churn
+from src.train import load_model
 
 
 # --------------------------------------------------
@@ -35,10 +36,13 @@ app = FastAPI(
 # Customer Input Schema - 25 Required Features
 # --------------------------------------------------
 
+InternetServiceOption = Literal["Yes", "No", "No Internet Service"]
+
+
 class CustomerInput(BaseModel):
 
     # Reject unknown or extra input fields
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     # Demographic features
     gender: Literal["Male", "Female"] = Field(...)
@@ -49,37 +53,59 @@ class CustomerInput(BaseModel):
     # Customer relationship features
     number_of_referrals: int = Field(..., ge=0)
     tenure_in_months: int = Field(..., ge=0)
-    offer: str = Field(...)
+    offer: Literal["No Offer", "Offer A", "Offer B", "Offer C", "Offer D", "Offer E"] = Field(...)
 
     # Phone services
     phone_service: Literal["Yes", "No"] = Field(...)
     avg_monthly_long_distance_charges: float = Field(
         ..., ge=0
     )
-    multiple_lines: str = Field(...)
+    multiple_lines: Literal["Yes", "No", "No Phone Service"] = Field(...)
 
     # Internet services
     internet_service: Literal["Yes", "No"] = Field(...)
-    internet_type: str = Field(...)
+    internet_type: Literal["Cable", "DSL", "Fiber Optic", "No Internet Service"] = Field(...)
     avg_monthly_gb_download: float = Field(..., ge=0)
 
     # Additional services
-    online_security: str = Field(...)
-    online_backup: str = Field(...)
-    device_protection_plan: str = Field(...)
-    premium_tech_support: str = Field(...)
+    online_security: InternetServiceOption = Field(...)
+    online_backup: InternetServiceOption = Field(...)
+    device_protection_plan: InternetServiceOption = Field(...)
+    premium_tech_support: InternetServiceOption = Field(...)
 
     # Streaming services
-    streaming_tv: str = Field(...)
-    streaming_movies: str = Field(...)
-    streaming_music: str = Field(...)
-    unlimited_data: str = Field(...)
+    streaming_tv: InternetServiceOption = Field(...)
+    streaming_movies: InternetServiceOption = Field(...)
+    streaming_music: InternetServiceOption = Field(...)
+    unlimited_data: InternetServiceOption = Field(...)
 
     # Contract and billing
-    contract: str = Field(...)
+    contract: Literal["Month-to-Month", "One Year", "Two Year"] = Field(...)
     paperless_billing: Literal["Yes", "No"] = Field(...)
-    payment_method: str = Field(...)
+    payment_method: Literal["Bank Withdrawal", "Credit Card", "Mailed Check"] = Field(...)
     monthly_charge: float = Field(..., ge=0)
+
+    @model_validator(mode="after")
+    def validate_service_consistency(self):
+        has_phone = self.phone_service == "Yes"
+        if has_phone == (self.multiple_lines == "No Phone Service"):
+            raise ValueError("Multiple Lines must agree with Phone Service.")
+        if not has_phone and self.avg_monthly_long_distance_charges != 0:
+            raise ValueError("Long-distance charges must be zero without phone service.")
+
+        has_internet = self.internet_service == "Yes"
+        internet_fields = (
+            self.internet_type, self.online_security, self.online_backup,
+            self.device_protection_plan, self.premium_tech_support,
+            self.streaming_tv, self.streaming_movies, self.streaming_music,
+            self.unlimited_data,
+        )
+        if any(has_internet == (value == "No Internet Service")
+               for value in internet_fields):
+            raise ValueError("Internet type and add-ons must agree with Internet Service.")
+        if not has_internet and self.avg_monthly_gb_download != 0:
+            raise ValueError("Monthly GB download must be zero without internet service.")
+        return self
 
 
 # --------------------------------------------------
@@ -150,6 +176,14 @@ def root():
 
 @app.get("/health")
 def health_check():
+    try:
+        model = load_model()
+        if (len(model.feature_names_in_) != 25
+                or list(model.classes_) != [0, 1]
+                or not callable(model.predict_proba)):
+            raise ValueError("Unexpected model contract")
+    except Exception:
+        raise HTTPException(status_code=503, detail="Model unavailable") from None
     return {
         "status": "healthy",
         "model": "Gradient Boosting churn model",

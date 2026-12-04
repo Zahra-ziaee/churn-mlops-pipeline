@@ -1,4 +1,5 @@
 from typing import Tuple
+from functools import lru_cache
 
 import joblib
 import pandas as pd
@@ -85,9 +86,11 @@ def train_churn_model(
 def save_model(model_pipeline: Pipeline) -> None:
     MODEL_FILE.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(model_pipeline, MODEL_FILE)
+    load_model.cache_clear()
     print(f"Model saved to: {MODEL_FILE}")
 
 
+@lru_cache(maxsize=1)
 def load_model() -> Pipeline:
     if not MODEL_FILE.exists():
         raise FileNotFoundError(
